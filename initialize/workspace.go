@@ -16,6 +16,7 @@ package initialize
 
 import (
 	"io/ioutil"
+	"os"
 	"path"
 	"strings"
 
@@ -33,7 +34,10 @@ func PrepWorkspace(workspace string) error {
 		return err
 	}
 
-	return nil
+	// User-data scripts can carry credentials and only root runs them.
+	// Set the mode each time a script is stored so that a directory created
+	// by an earlier version, and the copies it still holds, are covered too.
+	return os.Chmod(scripts, 0700)
 }
 
 func PersistScriptInWorkspace(script config.Script, workspace string) (string, error) {
@@ -48,7 +52,7 @@ func PersistScriptInWorkspace(script config.Script, workspace string) (string, e
 
 	file := system.File{File: config.File{
 		Path:               relpath,
-		RawFilePermissions: "0744",
+		RawFilePermissions: "0700",
 		Content:            string(script),
 	}}
 
