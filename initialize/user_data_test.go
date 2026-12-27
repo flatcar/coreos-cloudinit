@@ -112,3 +112,26 @@ func TestNewUserDataParsesUnknown(t *testing.T) {
 	require.Equal(t, 1, len(udata.Parts))
 	require.Equal(t, udata.Parts[0].userDataType, UnknownType)
 }
+
+// A cloud-config part may be shorter than the "#cloud-config" header, since the
+// type comes from the Content-Type of the part. It must not affect other parts.
+func TestParseMultipartMimeShortCloudConfig(t *testing.T) {
+	for _, body := range []string{"", "{}\n", "hostname: a"} {
+		t.Run(body, func(t *testing.T) {
+			payload := "Content-Type: multipart/mixed; boundary=\"B\"\r\n" +
+				"MIME-Version: 1.0\r\n\r\n" +
+				"--B\r\nContent-Type: text/cloud-config\r\n\r\n" +
+				"ssh_authorized_keys:\n  - test key\n" +
+				"\r\n--B\r\nContent-Type: text/cloud-config\r\n\r\n" +
+				body +
+				"\r\n--B--\r\n"
+
+			udata, err := NewUserData(payload, getTestEnv())
+			require.NoError(t, err)
+			require.Equal(t, 2, len(udata.Parts))
+			require.Equal(t, CloudConfigType, udata.Parts[1].userDataType)
+			require.Equal(t, "#cloud-config\n\n"+body, udata.Parts[1].contents)
+			require.Equal(t, []string{"test key"}, udata.FindSSHKeys(nil))
+		})
+	}
+}

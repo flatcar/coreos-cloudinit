@@ -199,7 +199,7 @@ func payloadAsCloudConfigPart(name, payload string, env *Environment) (UserDataP
 		return UserDataPart{}, err
 	}
 
-	if userdata[:len("#cloud-config")] != "#cloud-config" {
+	if !strings.HasPrefix(userdata, "#cloud-config") {
 		// add the header if it's missing. When parsing multipart MIME, we get the type
 		// of the userdata from the Content-Type header, so we don't require that the body contain
 		// the header, but it simplifies our lives if we add it here, as there are functions that look
