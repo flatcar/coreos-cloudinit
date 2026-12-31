@@ -1,0 +1,1 @@
+- User-data scripts are now stored with mode 0700 in `/var/lib/coreos-cloudinit/scripts`, and that directory is set to 0700 each time a script is stored. Before, the script copies were 0744 in a 0755 directory. Copies left by earlier versions keep their mode and are covered by the directory mode the next time a script is processed.
