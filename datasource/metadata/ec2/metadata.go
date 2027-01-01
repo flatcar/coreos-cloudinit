@@ -42,13 +42,18 @@ type metadataService struct {
 }
 
 func NewDatasource(root string) *metadataService {
+	return &metadataService{metadata.NewDatasource(root, apiVersion, userdataPath, metadataPath, nil)}
+}
+
+// IsAvailable fetches the IMDSv2 token on every check, because the network may
+// not be up yet on the first one. Without a token we fall back to IMDSv1.
+func (ms *metadataService) IsAvailable() bool {
 	if token, err := fetchToken(); err == nil {
-		tokenHeader := http.Header(map[string][]string{"X-aws-ec2-metadata-token": {string(token)}})
-		return &metadataService{metadata.NewDatasource(root, apiVersion, userdataPath, metadataPath, tokenHeader)}
+		ms.Client = pkg.NewHttpClientHeader(http.Header{"X-aws-ec2-metadata-token": {string(token)}})
 	} else {
 		log.Printf("error: %v", err)
 	}
-	return &metadataService{metadata.NewDatasource(root, apiVersion, userdataPath, metadataPath, nil)}
+	return ms.MetadataService.IsAvailable()
 }
 
 func (ms metadataService) FetchMetadata() (datasource.Metadata, error) {

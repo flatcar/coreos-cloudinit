@@ -15,9 +15,13 @@
 package ec2
 
 import (
+	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/flatcar/coreos-cloudinit/datasource"
@@ -219,4 +223,56 @@ func Error(err error) string {
 		return err.Error()
 	}
 	return ""
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+// The network can come up after the datasource is created. On an instance that
+// requires IMDSv2, the datasource must still get a token and become available.
+func TestTokenFetchedOnceNetworkIsUp(t *testing.T) {
+	const token = "secret"
+	imds := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPut && r.URL.Path == "/latest/api/token":
+			fmt.Fprint(w, token)
+		case r.Header.Get("X-aws-ec2-metadata-token") != token:
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.URL.Path == "/"+userdataPath:
+			fmt.Fprint(w, "#cloud-config")
+		}
+	}))
+	defer imds.Close()
+
+	networkUp := false
+	transport := http.DefaultTransport
+	defer func() { http.DefaultTransport = transport }()
+	http.DefaultTransport = roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		if !networkUp {
+			return nil, errors.New("network is unreachable")
+		}
+		r = r.Clone(r.Context())
+		r.URL.Host = strings.TrimPrefix(imds.URL, "http://")
+		return transport.RoundTrip(r)
+	})
+
+	service := NewDatasource(DefaultAddress)
+	if service.IsAvailable() {
+		t.Fatal("available without network")
+	}
+
+	networkUp = true
+	if !service.IsAvailable() {
+		t.Fatal("not available after the network came up")
+	}
+	userdata, err := service.FetchUserdata()
+	if err != nil {
+		t.Fatalf("failed to fetch user-data: %v", err)
+	}
+	if string(userdata) != "#cloud-config" {
+		t.Fatalf("bad user-data: want %q, got %q", "#cloud-config", userdata)
+	}
 }
